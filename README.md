@@ -1,84 +1,38 @@
-# Nagpur Urban Heat & Afforestation Decision Support System
+# 🌳 Strategic Afforestation Decision Support System (Nagpur District)
 
-A Google Earth Engine (GEE) tool built to rank afforestation and rooftop-greening priority zones across Nagpur District's 14 tehsils. It combines pre-monsoon Land Surface Temperature (LST), vegetation deficit (NDVI), and population density into a weighted overlay dashboard, masked strictly to open land and building rooftops.
+An interactive Decision Support System built on Google Earth Engine (GEE) to prioritize urban and peri-urban afforestation and rooftop greening across Nagpur District's 14 tehsils.
 
-## Why two scripts?
-
-Running Landsat-9 thermal processing, Sentinel-2 cloud masking, and Open Buildings rasterization on the fly makes the GEE UI laggy—averaging **2.61s** per slider update with spikes past **6s**.
-
-Splitting the workflow into two tiers solves that:
-1. **`01_backend_data_cruncher.js`**: Runs once to preprocess all satellite layers, apply normalization, build the ground + rooftop mask, and export a 4-band GEE Asset.
-2. **`02_frontend_interactive_dss.js`**: Reads that pre-computed asset so municipal planners can drag weight sliders, recalculate priority maps in **~1.03s**, and click tehsil bars to zoom directly to problem areas.
+By fusing satellite-derived thermal stress, vegetation deficit, and population exposure into a weighted overlay dashboard, the tool helps planners rank sub-districts for targeted sapling allocation and heat mitigation.
 
 ---
 
-## Methodology & Data
+## Key Features
 
-All satellite composites cover the pre-monsoon peak (**March 1 – May 31, 2025**) across Nagpur District (`FAO/GAUL/2015/level2`).
+* **Multi-Criteria Decision Analysis (MCDA):** Interactive sliders (`0–10`) let users dynamically weight Land Surface Temperature (LST), canopy deficit (NDVI), and population density, automatically normalized to sum to 1.
+* **Intelligent Space Masking:** Evaluates priority strictly on actionable zones—combining bare ground, grassland, and shrubland (ESA WorldCover) with building rooftops (Google Open Buildings v3, `confidence > 0.70`) while ignoring water bodies and existing dense forests.
+* **Interactive Policy Dashboard:** Generates a real-time, clickable bar chart ranking all 14 tehsils by relative critical need (`Priority Score > 0.60`). Clicking any bar zooms and highlights that tehsil on the map.
+* **Two-Tier ETL Architecture:** Decouples heavy satellite preprocessing from the UI via a pre-computed GEE Asset, cutting average recalculation time from **2.61s** to **~1.03s** (~60% speedup).
 
-| Indicator | Dataset | Resolution | Processing Notes |
-| :--- | :--- | :--- | :--- |
-| **Thermal Stress (`Heat_Score`)** | Landsat 9 Collection 2 Level-2 (`ST_B10`) | 30m | Cloud-masked via `QA_PIXEL`, converted to °C, 5th–95th percentile clamped, scaled `0–1` |
-| **Canopy Deficit (`Green_Need`)** | Sentinel-2 SR Harmonized (`B8`, `B4`, `SCL`) | 10m | Masked via `SCL` (retains urban asphalt), normalized `0–1`, inverted (`1 - NDVI_norm`) |
-| **Population Exposure (`Pop_Score`)** | WorldPop 100m (`2020`, India) | 100m | Fixed cap of **100 persons/pixel** to avoid rural skew saturating the urban core |
-| **Actionable Space (`Suitability_Mask`)** | ESA WorldCover 2021 + Google Open Buildings v3 | 10m | Boolean `OR` of shrubland (`20`), grassland (`30`), bare soil (`60`), and roofs (`confidence > 0.70`) |
+---
 
-The composite priority score is calculated dynamically as:
+## 🛠️ Tech Stack & Datasets
+
+* **Platform:** Google Earth Engine (JavaScript API)
+* **Thermal Stress (`Heat_Score`):** Landsat 9 Collection 2 Level-2 (`ST_B10`, 30m) — cloud-masked, converted to °C, 5th–95th percentile clamped
+* **Vegetation Deficit (`Green_Need`):** Sentinel-2 SR Harmonized (`B8`, `B4`, `SCL`, 10m) — normalized and inverted (`1 - NDVI_norm`)
+* **Population Exposure (`Pop_Score`):** WorldPop 100m (`2020`, India) — capped at 100 persons/pixel to prevent rural skew in the urban core
+* **Land Cover & Rooftops (`Suitability_Mask`):** ESA WorldCover 2021 (`10m`) + Google Open Buildings v3
+* **Boundaries:** FAO GAUL Level-2 (District) & Maharashtra Sub-Districts (14 Tehsils)
+
+Composite scoring formula (baseline weights `5:3:2`, critical cutoff `S > 0.60`):
 
 ```text
-S = w1 * H + w2 * G + w3 * P
+S = w1 * Heat_Score + w2 * Green_Need + w3 * Pop_Score
 ```
 
-Where:
-* `H` = Thermal stress (`Heat_Score`)
-* `G` = Vegetation deficit (`Green_Need`)
-* `P` = Population exposure (`Pop_Score`)
-
-User slider inputs (`0–10`) are automatically normalized so `w1 + w2 + w3 = 1`.
-
 ---
 
-## Pre-Monsoon 2025 Findings
-
-### District Baseline
-* **Mean LST:** 48.87°C (Min: 26.95°C, Max: 58.02°C)
-* **Mean NDVI:** 0.25 (Min: -1.00, Max: 0.90)
-* **Population Covered:** ~4.51 million
-
-### Tehsil Rankings (Default Weights `5:3:2`, Threshold `S > 0.60`)
-Testing thresholds at `0.50`, `0.60`, and `0.70` showed `S > 0.60` best isolates areas where extreme heat (`>46°C`), low canopy (`NDVI < 0.20`), and human exposure overlap. Ranking by **relative critical share** (% of a tehsil's plantable/rooftop space exceeding `0.60`) avoids penalizing smaller tehsils:
-
-| Tehsil | Total Area (km²) | Plantable / Roof Space (km²) | Critical Area `S > 0.60` (km²) | Relative Critical Need |
-| :--- | :---: | :---: | :---: | :---: |
-| **Katol** | 812.10 | 312.77 | 234.11 | **74.85%** |
-| **Narkhed** | 715.60 | 122.21 | 68.66 | **56.18%** |
-| **Kalameshwar** | 498.20 | 141.16 | 74.76 | **52.96%** |
-| **Hingna** | 682.40 | 234.47 | 102.16 | **43.57%** |
-| **Umred** | 825.00 | 259.95 | 100.08 | **38.50%** |
-| **Nagpur (Rural)** | 542.30 | 222.93 | 83.22 | **37.33%** |
-| **Savner** | 592.10 | 122.72 | 41.27 | **33.63%** |
-| **Kuhi** | 785.40 | 108.88 | 16.30 | **14.97%** |
-| **Kamptee** | 398.70 | 84.18 | 11.12 | **13.21%** |
-| **Bhiwapur** | 610.20 | 103.31 | 11.25 | **10.89%** |
-| **Mauda** | 612.30 | 95.25 | 8.42 | **8.84%** |
-| **Nagpur (Urban)** | 217.50 | 140.36 | 11.72 | **8.35%** |
-| **Parseoni** | 589.60 | 99.72 | 7.08 | **7.10%** |
-| **Ramtek** | 645.80 | 1055.88* | 7.18 | **0.68%** |
-
-*\*Note: Ramtek's reported plantable/opportunity area exceeds its listed administrative area due to boundary shapefile geometry/projection differences and requires verification of shapefiles.*
-
----
-
-## Setup & Usage
-
-1. Open the [Google Earth Engine Code Editor](https://code.earthengine.google.com/).
-2. Run `src/01_backend_data_cruncher.js` and execute the export task from the **Tasks** tab to save `Nagpur_District_BaseData` to your GEE Assets.
-3. Upload the Maharashtra sub-district boundary shapefile (`MAHARASHTRA_SUBDISTRICTS`) to your GEE Assets.
-4. Update the two asset paths at the top of `src/02_frontend_interactive_dss.js` with your GEE username, hit **Run**, adjust the sliders, and click **Calculate Priority Map**.
-
----
-
-## Repo Structure
+## Project Structure
 
 ```text
 nagpur-urban-heat-afforestation-dss/
@@ -92,14 +46,27 @@ nagpur-urban-heat-afforestation-dss/
     └── architecture_and_methodology.md
 ```
 
+* **`01_backend_data_cruncher.js` (ETL Pipeline):** Processes Pre-Monsoon 2025 imagery (Mar 1 – May 31), normalizes all criteria to `0–1`, builds the ground + rooftop suitability mask, and exports the 4-band GEE Asset.
+* **`02_frontend_interactive_dss.js` (Dashboard UI):** Loads the pre-computed asset and sub-district boundaries to run real-time MCDA math, render the priority heatmap, and power the clickable tehsil ranking chart.
+
 ---
 
-## Limitations
+## 💡 Key Data Insight (Pre-Monsoon 2025)
 
-* The analysis covers a single pre-monsoon window (2025) rather than multi-year thermal trends.
-* WorldPop 2020 data may not fully reflect 2025 population shifts.
-* The suitability mask identifies *potential* greening surfaces, not verified land ownership or ecological suitability.
-* Building footprints do not guarantee structural capacity for rooftop gardens.
-* Final rankings depend on user-defined weights and the `0.60` threshold.
+District baseline diagnostics show a mean LST of **48.87°C** (range `26.95°C–58.02°C`), mean NDVI of **0.25**, and ~**4.51 million** residents covered.
 
-This tool is meant for preliminary spatial screening; field validation is required before planning interventions.
+Testing revealed a sharp **rural and peri-urban heat exposure gap**. While urban cores draw the most attention, western tehsils like **Katol (74.85% critical)**, **Narkhed (56.18%)**, and **Kalameshwar (52.96%)** have the highest share of heat-stressed open land suitable for large-scale plantation. Meanwhile, **Nagpur Urban's** critical zone (**11.72 km²**) is tightly packed in dense wards where rooftop greening and street-corridor planting are the only viable options.
+
+*(Full 14-tehsil breakdown is available in `results/tehsil_priority_rankings.csv`.)*
+
+---
+
+## How to Run
+
+1. Open the [Google Earth Engine Code Editor](https://code.earthengine.google.com/).
+2. Run `src/01_backend_data_cruncher.js` and execute the export task in the **Tasks** tab to generate `Nagpur_District_BaseData`.
+3. Upload the Maharashtra sub-district boundary shapefile (`MAHARASHTRA_SUBDISTRICTS`) to your GEE Assets.
+4. Open `src/02_frontend_interactive_dss.js` and replace `YOUR_USERNAME` in the two asset paths at the top with your GEE asset IDs.
+5. Hit **Run**, adjust the sliders, and click **Calculate Priority Map**.
+
+---

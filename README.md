@@ -83,7 +83,6 @@ Testing thresholds at `0.50`, `0.60`, and `0.70` showed `S > 0.60` best isolates
 ```text
 nagpur-urban-heat-afforestation-dss/
 ├── README.md
-├── LICENSE
 ├── src/
 │   ├── 01_backend_data_cruncher.js
 │   └── 02_frontend_interactive_dss.js
